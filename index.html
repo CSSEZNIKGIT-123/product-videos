@@ -24,20 +24,22 @@
   .b1 { background: #8b5cf6; } .b2 { background: #0ea5e9; } .b3 { background: #f97316; } .b4 { background: #16a34a; }
   /* list + player */
   #view { flex: 1; min-height: 0; display: none; }
-  #left { width: 400px; min-width: 260px; display: flex; flex-direction: column; background: #fff; border-right: 1px solid #e1e5eb; }
+  #left { width: 460px; min-width: 260px; display: flex; flex-direction: column; background: #fff; border-right: 1px solid #e1e5eb; }
   #tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; border-bottom: 1px solid #eef1f4; }
   #tabs button { border: 1px solid #cfd6df; background: #fff; border-radius: 14px; padding: 3px 10px; font-size: 12px; }
   #tabs button.on { background: #1f2933; color: #fff; border-color: #1f2933; }
   #search { margin: 10px; padding: 7px 10px; border: 1px solid #cfd6df; border-radius: 6px; font-size: 13px; }
   #list { flex: 1; overflow-y: auto; }
-  .row { display: grid; grid-template-columns: 80px 90px 1fr; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #f0f2f5; font-size: 13px; align-items: center; }
+  .row { display: grid; grid-template-columns: 80px 96px 1fr 26px; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #f0f2f5; font-size: 13px; align-items: center; }
   .row .id { font-weight: 600; }
   .row a { color: #1f6feb; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row a:hover { text-decoration: underline; }
   .row.on { background: #e8f0fe; }
   .row .none { color: #9aa5b1; font-size: 12px; }
-  .st { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 10px; background: #fef3c7; color: #92400e; justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .st.free { background: #e6f4ea; color: #1e7a3a; font-weight: 400; }
+  .st { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 10px; color: #fff; justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .st.free { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+  .st.done { background: #e5e7eb; color: #374151; border: 1px solid #cbd5e1; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 8px; font-size: 11px; color: #52606d; align-items: center; }
   #playerBar .st { margin-left: 4px; }
   .head { background: #f8fafc; font-size: 11px; color: #52606d; text-transform: uppercase; letter-spacing: .04em; position: sticky; top: 0; }
   #right { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -48,12 +50,25 @@
   #player iframe { width: 100%; height: 100%; border: 0; }
   .msg { padding: 16px; font-size: 13px; color: #52606d; }
   .err { color: #b42318; }
+  .ed { border: none; background: none; color: #52606d; font-size: 14px; padding: 2px; border-radius: 4px; }
+  .ed:hover { background: #eef2f7; }
+  .editbox { padding: 10px 12px; background: #fffbea; border-bottom: 1px solid #f0e6b8; font-size: 12px; }
+  .editbox label { display: block; margin: 6px 0 2px; color: #52606d; font-weight: 600; }
+  .editbox input { width: 100%; padding: 6px 8px; border: 1px solid #cfd6df; border-radius: 6px; font-size: 13px; }
+  .editbox .btns { margin-top: 8px; display: flex; gap: 8px; align-items: center; }
+  .editbox .save { background: #1f6feb; color: #fff; border: none; border-radius: 6px; padding: 6px 14px; }
+  .editbox .cancel { background: #fff; border: 1px solid #cfd6df; border-radius: 6px; padding: 6px 12px; }
+  .editbox .note { color: #b42318; font-size: 12px; }
+  .editbox .quick { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .editbox .quick .st { cursor: pointer; }
+  #refresh { border: 1px solid #cfd6df; background: #fff; border-radius: 6px; padding: 4px 10px; font-size: 12px; display: none; }
 </style>
 </head>
 <body>
 <header>
   <button class="back" id="back">&larr; Back</button>
   <h1 id="title">Product Videos</h1>
+  <button id="refresh" title="Load the latest from the sheet">&#x21bb; Refresh</button>
   <span class="size" id="size">
     <button data-s="s">Small</button><button data-s="m">Medium</button><button data-s="l" class="on">Large</button><button data-s="f">Full</button>
   </span>
@@ -68,6 +83,7 @@
   <div id="view">
     <div id="left">
       <div id="tabs"></div>
+      <div class="legend" id="legend"></div>
       <input id="search" placeholder="Search serial no. or name, e.g. SN05 or mayur">
       <div id="list"></div>
     </div>
@@ -80,7 +96,9 @@
 <script>
 // ---------- settings ----------
 var SHEET_ID = "1CnZpql64dgI0Vyp7IgE-_M86LiOA49cMPfnfVs3NgnE";
-// Each block -> list of tabs. A tab with several sheet names shows them as one list.
+// Google Apps Script web app (read + edit). Empty = read-only mode straight from Google Sheets.
+var SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyZzyLsPBno4DvL9Uq3LRMwuh3odpRKOaVVtzMXRHg80m9SWpT1_zpdHSBRzuHwPP98IQ/exec";
+var TOKEN = "seznik-pv-7Kq29xLm";
 var GROUPS = {
   dust:  { title: "Dust Tank", tabs: [
             { label: "New",                 sheets: ["NEW DUST TANK"] },
@@ -94,6 +112,7 @@ var GROUPS = {
   base:  { title: "Base Part", tabs: [ { label: "Base Part", sheets: ["Base Part", "Base part F"] } ] }
 };
 var SIZES = { s: [800, 520], m: [1000, 640], l: [1200, 760], f: [1600, 950] };
+var EDITABLE = !!SCRIPT_URL;
 
 // ---------- popup size (Zoho CRM) ----------
 var zohoReady = false;
@@ -108,31 +127,52 @@ try {
   ZOHO.embeddedApp.init();
 } catch (e) {}
 
-// ---------- reading the sheet (signed-in Google account) ----------
-var cache = {}, cbN = 0;
+// ---------- JSONP helper ----------
+var cbN = 0;
+function jsonp(url, timeoutMs) {
+  return new Promise(function (resolve, reject) {
+    var cb = "jp" + (++cbN) + "_" + Date.now();
+    var s = document.createElement("script"), done = false;
+    window[cb] = function (res) { done = true; delete window[cb]; s.remove(); resolve(res); };
+    s.onerror = function () { if (!done) { delete window[cb]; reject(new Error("Could not reach Google")); } };
+    setTimeout(function () { if (!done) reject(new Error("Google did not answer in time")); }, timeoutMs || 20000);
+    s.src = url + (url.indexOf("?") < 0 ? "?" : "&") + "callback=" + cb + "&_=" + Date.now();
+    document.body.appendChild(s);
+  });
+}
+
+// ---------- reading ----------
+var cache = {};
 function loadSheet(name) {
   if (cache[name]) return Promise.resolve(cache[name]);
+  if (EDITABLE) {
+    return jsonp(SCRIPT_URL + "?action=read&token=" + encodeURIComponent(TOKEN) + "&sheet=" + encodeURIComponent(name)).then(function (res) {
+      if (!res || !res.ok) throw new Error((res && res.error) || "The sheet did not answer");
+      cache[name] = res.rows.map(function (r) {
+        return { sheet: name, row: r.row, id: r.id, linkText: r.linkText, link: r.link, status: r.status, fileId: driveId(r.link) };
+      });
+      return cache[name];
+    });
+  }
+  var url = "https://docs.google.com/spreadsheets/d/" + SHEET_ID + "/gviz/tq?headers=0&sheet=" + encodeURIComponent(name);
   return new Promise(function (resolve, reject) {
     var cb = "gv" + (++cbN);
-    var s = document.createElement("script");
-    var done = false;
+    var s = document.createElement("script"), done = false;
     window[cb] = function (res) {
       done = true; delete window[cb]; s.remove();
       if (!res || res.status === "error") { reject(new Error("Google did not return the sheet")); return; }
-      cache[name] = parseRows(res.table);
+      cache[name] = parseRows(res.table).map(function (r) { r.sheet = name; return r; });
       resolve(cache[name]);
     };
     s.onerror = function () { if (!done) reject(new Error("Could not reach Google Sheets")); };
     setTimeout(function () { if (!done) reject(new Error("Google Sheets did not answer")); }, 15000);
-    s.src = "https://docs.google.com/spreadsheets/d/" + SHEET_ID + "/gviz/tq?headers=0&tqx=responseHandler:" + cb +
-            "&sheet=" + encodeURIComponent(name) + "&_=" + Date.now();
+    s.src = url + "&tqx=responseHandler:" + cb + "&_=" + Date.now();
     document.body.appendChild(s);
   });
 }
 function cellText(c) { return c == null ? "" : String(c.f != null ? c.f : (c.v != null ? c.v : "")).trim(); }
 function parseRows(table) {
   var rows = (table.rows || []).map(function (r) { return (r.c || []).map(cellText); });
-  // find the header row with PRODUCT ID and LINK
   var idCol = -1, linkCol = -1, stCol = -1, start = 0;
   for (var i = 0; i < Math.min(rows.length, 8); i++) {
     rows[i].forEach(function (v, j) {
@@ -148,26 +188,71 @@ function parseRows(table) {
   for (var k = start; k < rows.length; k++) {
     var id = rows[k][idCol] || "", link = rows[k][linkCol] || "", st = stCol >= 0 ? (rows[k][stCol] || "") : "";
     if (!id && !link) continue;
-    out.push({ id: id, link: link, status: st, fileId: driveId(link) });
+    out.push({ id: id, link: link, linkText: link, status: st, fileId: driveId(link) });
   }
   return out;
 }
 function driveId(link) {
-  var m = link.match(/\/file\/d\/([A-Za-z0-9_-]{10,})/) || link.match(/[?&]id=([A-Za-z0-9_-]{10,})/);
+  var m = (link || "").match(/\/file\/d\/([A-Za-z0-9_-]{10,})/) || (link || "").match(/[?&]id=([A-Za-z0-9_-]{10,})/);
   return m ? m[1] : "";
+}
+
+// ---------- writing ----------
+function saveCell(r, field, value, old) {
+  var url = SCRIPT_URL + "?action=update&token=" + encodeURIComponent(TOKEN) + "&sheet=" + encodeURIComponent(r.sheet) +
+            "&row=" + r.row + "&field=" + field + "&value=" + encodeURIComponent(value) + "&old=" + encodeURIComponent(old);
+  return jsonp(url);
+}
+
+// ---------- status colours ----------
+var AGENT_COLORS = { mayur: "#ea580c", rutuja: "#db2777", vipul: "#2563eb", kalyani: "#7c3aed" };
+var EXTRA = ["#0d9488", "#b45309", "#4f46e5", "#be123c", "#0369a1", "#15803d"];
+function colorFor(name) {
+  var k = name.toLowerCase();
+  if (AGENT_COLORS[k]) return AGENT_COLORS[k];
+  var h = 0; for (var i = 0; i < k.length; i++) h = (h * 31 + k.charCodeAt(i)) % 997;
+  return EXTRA[h % EXTRA.length];
+}
+function niceName(v) { return v.charAt(0).toUpperCase() + v.slice(1).toLowerCase(); }
+function isDispatch(t) { return /dispat|dispac/i.test(t || ""); }
+function statusEl(v) {
+  var e = document.createElement("span");
+  var t = (v || "").trim();
+  if (!t) { e.className = "st free"; e.textContent = "Free"; e.title = "Nobody has taken this yet"; }
+  else if (isDispatch(t)) { e.className = "st done"; e.textContent = "Dispatched"; e.title = t; }
+  else { e.className = "st"; e.style.background = colorFor(t); e.textContent = niceName(t); e.title = "Taken by " + niceName(t); }
+  return e;
+}
+function knownNames() {
+  var names = {};
+  Object.keys(AGENT_COLORS).forEach(function (k) { names[k] = niceName(k); });
+  current.forEach(function (r) { var t = (r.status || "").trim(); if (t && !isDispatch(t)) names[t.toLowerCase()] = niceName(t); });
+  return Object.keys(names).sort().map(function (k) { return names[k]; });
+}
+function drawLegend() {
+  var lg = $("legend"); lg.innerHTML = "";
+  var names = {};
+  current.forEach(function (r) { var t = (r.status || "").trim(); if (t && !isDispatch(t)) names[t.toLowerCase()] = t; });
+  lg.appendChild(statusEl(""));
+  if (current.some(function (r) { return isDispatch(r.status); })) lg.appendChild(statusEl("Dispatched"));
+  Object.keys(names).sort().forEach(function (k) { lg.appendChild(statusEl(names[k])); });
 }
 
 // ---------- screens ----------
 var $ = function (id) { return document.getElementById(id); };
-var current = [], group = null;
+var current = [], group = null, tabIndex = 0, openEditor = null;
 document.querySelectorAll(".block").forEach(function (b) { b.onclick = function () { openGroup(b.dataset.g); }; });
 $("back").onclick = function () {
-  $("view").style.display = "none"; $("home").style.display = "grid"; $("back").style.display = "none";
+  $("view").style.display = "none"; $("home").style.display = "grid"; $("back").style.display = "none"; $("refresh").style.display = "none";
   $("title").textContent = "Product Videos"; stopVideo();
+};
+$("refresh").onclick = function () {
+  group.tabs[tabIndex].sheets.forEach(function (n) { delete cache[n]; });
+  openTab(tabIndex);
 };
 function openGroup(g) {
   group = GROUPS[g];
-  $("home").style.display = "none"; $("view").style.display = "flex"; $("back").style.display = "inline-block";
+  $("home").style.display = "none"; $("view").style.display = "flex"; $("back").style.display = "inline-block"; $("refresh").style.display = "inline-block";
   $("title").textContent = group.title;
   var tabs = $("tabs"); tabs.innerHTML = "";
   if (group.tabs.length > 1) {
@@ -177,24 +262,28 @@ function openGroup(g) {
     });
     tabs.style.display = "flex";
   } else { tabs.style.display = "none"; }
+  // always load fresh when a block is opened
+  group.tabs.forEach(function (t) { t.sheets.forEach(function (n) { delete cache[n]; }); });
   openTab(0);
 }
 function openTab(i) {
+  tabIndex = i; openEditor = null;
   document.querySelectorAll("#tabs button").forEach(function (b, j) { b.classList.toggle("on", i === j); });
   $("search").value = ""; stopVideo();
-  $("list").innerHTML = '<div class="msg">Loading…</div>';
+  $("list").innerHTML = '<div class="msg">Loading…</div>'; $("legend").innerHTML = "";
   var t = group.tabs[i];
   Promise.all(t.sheets.map(loadSheet)).then(function (parts) {
-    current = [].concat.apply([], parts); draw();
+    current = [].concat.apply([], parts); drawLegend(); draw();
   }).catch(function (e) {
-    $("list").innerHTML = '<div class="msg err">' + e.message + '.<br><br>Make sure you are signed in to Google in this browser with an account that can open the "Moter &amp; Dust tank Details" sheet, then press Back and try again.</div>';
+    $("list").innerHTML = '<div class="msg err">' + e.message + '.<br><br>Make sure you are signed in to Google in this browser with an account that can open the "Moter &amp; Dust tank Details" sheet, then press Refresh.</div>';
   });
 }
 $("search").oninput = draw;
 function draw() {
   var q = $("search").value.trim().toLowerCase();
   var list = $("list"); list.innerHTML = "";
-  var h = document.createElement("div"); h.className = "row head"; h.innerHTML = "<span>Serial No</span><span>Status</span><span>Video</span>"; list.appendChild(h);
+  var h = document.createElement("div"); h.className = "row head";
+  h.innerHTML = "<span>Serial No</span><span>Status</span><span>Video</span><span></span>"; list.appendChild(h);
   var shown = 0;
   current.forEach(function (r) {
     if (q && (r.id + " " + r.status).toLowerCase().indexOf(q) < 0) return;
@@ -204,16 +293,73 @@ function draw() {
     d.appendChild(idEl);
     d.appendChild(statusEl(r.status));
     if (r.fileId) {
-      var a = document.createElement("a"); a.href = "#"; a.textContent = r.link; a.title = r.link;
+      var a = document.createElement("a"); a.href = "#"; a.textContent = r.linkText || r.link; a.title = r.link;
       a.onclick = function (ev) { ev.preventDefault(); play(r, d); };
       d.appendChild(a);
     } else {
-      var n = document.createElement("span"); n.className = "none"; n.textContent = r.link ? r.link + " (not a Drive link)" : "No video yet";
+      var n = document.createElement("span"); n.className = "none"; n.textContent = r.linkText ? r.linkText + " (not a Drive link)" : "No video yet";
       d.appendChild(n);
     }
+    var ed = document.createElement("button"); ed.className = "ed";
+    if (EDITABLE && r.row) {
+      ed.innerHTML = "&#9998;"; ed.title = "Edit this row";
+      ed.onclick = function () { toggleEditor(r, d); };
+    } else { ed.style.visibility = "hidden"; }
+    d.appendChild(ed);
     list.appendChild(d);
   });
-  if (!shown) list.insertAdjacentHTML("beforeend", '<div class="msg">' + (current.length ? "No serial number matches." : "This tab has no entries yet.") + "</div>");
+  if (!shown) list.insertAdjacentHTML("beforeend", '<div class="msg">' + (current.length ? "No serial number or name matches." : "This tab has no entries yet.") + "</div>");
+}
+function toggleEditor(r, rowEl) {
+  if (openEditor) { openEditor.remove(); var was = openEditor._r; openEditor = null; if (was === r) return; }
+  var box = document.createElement("div"); box.className = "editbox"; box._r = r;
+  box.innerHTML =
+    '<label>Serial No (PRODUCT ID)</label><input class="f-id">' +
+    '<label>Status (name, Dispatched, or empty = Free)</label><input class="f-st" list="names">' +
+    '<div class="quick"></div>' +
+    '<label>Video link (LINK)</label><input class="f-link" placeholder="https://drive.google.com/file/d/...">' +
+    '<div class="btns"><button class="save">Save to sheet</button><button class="cancel">Cancel</button><span class="note"></span></div>';
+  var fId = box.querySelector(".f-id"), fSt = box.querySelector(".f-st"), fLink = box.querySelector(".f-link");
+  fId.value = r.id; fSt.value = r.status; fLink.value = r.linkText || "";
+  // datalist of names
+  var dl = $("names"); if (!dl) { dl = document.createElement("datalist"); dl.id = "names"; document.body.appendChild(dl); }
+  dl.innerHTML = ""; knownNames().concat(["Dispatched"]).forEach(function (n) { var o = document.createElement("option"); o.value = n; dl.appendChild(o); });
+  // quick buttons
+  var quick = box.querySelector(".quick");
+  [""].concat(knownNames()).concat(["Dispatched"]).forEach(function (n) {
+    var e = statusEl(n); e.onclick = function () { fSt.value = n; }; quick.appendChild(e);
+  });
+  box.querySelector(".cancel").onclick = function () { box.remove(); openEditor = null; };
+  box.querySelector(".save").onclick = function () {
+    var btn = this, note = box.querySelector(".note");
+    var changes = [];
+    if (fId.value.trim() !== (r.id || "")) changes.push(["id", fId.value.trim(), r.id || ""]);
+    if (fSt.value.trim() !== (r.status || "")) changes.push(["status", fSt.value.trim(), r.status || ""]);
+    if (fLink.value.trim() !== (r.linkText || "")) changes.push(["link", fLink.value.trim(), r.linkText || ""]);
+    if (!changes.length) { note.textContent = "Nothing changed."; return; }
+    btn.disabled = true; note.style.color = "#52606d"; note.textContent = "Saving…";
+    var chain = Promise.resolve();
+    changes.forEach(function (c) {
+      chain = chain.then(function () {
+        return saveCell(r, c[0], c[1], c[2]).then(function (res) {
+          if (res && res.ok) {
+            if (c[0] === "id") r.id = res.value;
+            if (c[0] === "status") r.status = res.value;
+            if (c[0] === "link") { r.linkText = res.value; r.link = res.value; r.fileId = driveId(res.value); }
+            return;
+          }
+          if (res && res.conflict) throw new Error("Someone just changed this in the sheet to \"" + (res.current || "empty") + "\". Press Refresh and try again.");
+          throw new Error((res && res.error) || "Could not save");
+        });
+      });
+    });
+    chain.then(function () {
+      openEditor = null; drawLegend(); draw();
+    }).catch(function (e) {
+      btn.disabled = false; note.style.color = "#b42318"; note.textContent = e.message;
+    });
+  };
+  rowEl.after(box); openEditor = box; fSt.focus();
 }
 function play(r, rowEl) {
   document.querySelectorAll(".row.on").forEach(function (x) { x.classList.remove("on"); });
@@ -222,13 +368,6 @@ function play(r, rowEl) {
   $("nowPlaying").appendChild(statusEl(r.status));
   var od = $("openDrive"); od.href = "https://drive.google.com/file/d/" + r.fileId + "/view"; od.style.display = "inline";
   $("player").innerHTML = '<iframe allow="autoplay; fullscreen" allowfullscreen src="https://drive.google.com/file/d/' + r.fileId + '/preview"></iframe>';
-}
-function statusEl(v) {
-  var e = document.createElement("span");
-  e.className = "st" + (v ? "" : " free");
-  e.textContent = v || "Free";
-  e.title = v ? "Being used by " + v : "Nobody has taken this yet";
-  return e;
 }
 function stopVideo() {
   $("player").innerHTML = "Click a link to play the video here";
