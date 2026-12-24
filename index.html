@@ -61,6 +61,13 @@
   .editbox .note { color: #b42318; font-size: 12px; }
   .editbox .quick { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
   .editbox .quick .st { cursor: pointer; }
+  .row .id { cursor: pointer; border-radius: 4px; padding: 1px 3px; margin-left: -3px; }
+  .row .id:hover { background: #dbeafe; color: #1d4ed8; }
+  .row .id.cur { background: #1f6feb; color: #fff; }
+  #pc { font-size: 12px; color: #52606d; margin-right: 6px; white-space: nowrap; }
+  #pc b { color: #1f2933; }
+  #toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: #1f2933; color: #fff; padding: 9px 16px; border-radius: 8px; font-size: 13px; display: none; z-index: 9; box-shadow: 0 4px 12px rgba(0,0,0,.25); }
+  #toast.err { background: #b42318; }
   #refresh { border: 1px solid #cfd6df; background: #fff; border-radius: 6px; padding: 4px 10px; font-size: 12px; display: none; }
 </style>
 </head>
@@ -68,6 +75,7 @@
 <header>
   <button class="back" id="back">&larr; Back</button>
   <h1 id="title">Product Videos</h1>
+  <span id="pc"></span>
   <button id="refresh" title="Load the latest from the sheet">&#x21bb; Refresh</button>
   <span class="size" id="size">
     <button data-s="s">Small</button><button data-s="m">Medium</button><button data-s="l" class="on">Large</button><button data-s="f">Full</button>
@@ -93,6 +101,7 @@
     </div>
   </div>
 </main>
+<div id="toast"></div>
 <script>
 // ---------- settings ----------
 var SHEET_ID = "1CnZpql64dgI0Vyp7IgE-_M86LiOA49cMPfnfVs3NgnE";
@@ -122,10 +131,50 @@ function setSize(k) {
   try { ZOHO.CRM.UI.Resize({ width: String(SIZES[k][0]), height: String(SIZES[k][1]) }); } catch (e) {}
 }
 document.querySelectorAll("#size button").forEach(function (b) { b.onclick = function () { setSize(b.dataset.s); }; });
+// ---------- the CRM record this popup was opened from ----------
+var crmEntity = "", crmId = "", crmCode = "";
+function showCode() {
+  var pc = document.getElementById("pc");
+  if (!crmId) { pc.textContent = ""; return; }
+  pc.innerHTML = "Product Code on this record: <b>" + (crmCode ? crmCode.replace(/</g, "&lt;") : "empty") + "</b>";
+  document.querySelectorAll(".row .id").forEach(function (e) { e.classList.toggle("cur", !!crmCode && e.textContent === crmCode); });
+}
 try {
-  ZOHO.embeddedApp.on("PageLoad", function () { zohoReady = true; setSize("l"); });
+  ZOHO.embeddedApp.on("PageLoad", function (data) {
+    zohoReady = true; setSize("l");
+    try {
+      crmEntity = data.Entity || "";
+      crmId = String(Array.isArray(data.EntityId) ? data.EntityId[0] : (data.EntityId || ""));
+      if (crmEntity && crmId) {
+        ZOHO.CRM.API.getRecord({ Entity: crmEntity, RecordID: crmId }).then(function (res) {
+          var rec = res && res.data && res.data[0];
+          crmCode = rec && rec.Product_Code ? String(rec.Product_Code) : "";
+          showCode();
+        });
+      }
+    } catch (e) {}
+  });
   ZOHO.embeddedApp.init();
 } catch (e) {}
+var toastT = null;
+function toast(msg, isErr) {
+  var t = document.getElementById("toast");
+  t.textContent = msg; t.className = isErr ? "err" : ""; t.style.display = "block";
+  clearTimeout(toastT); toastT = setTimeout(function () { t.style.display = "none"; }, 3500);
+}
+// Writes the serial number into Product Code of the CRM record the popup was opened from
+function setProductCode(serial) {
+  serial = (serial || "").trim();
+  if (!serial) return Promise.resolve(false);
+  if (!crmId) { toast("Product Code can only be set when this opens from a CRM record.", true); return Promise.resolve(false); }
+  if (crmCode === serial) { toast("Product Code is already " + serial); return Promise.resolve(true); }
+  if (crmCode && !confirm("Product Code on this record is " + crmCode + ".\nReplace it with " + serial + "?")) return Promise.resolve(false);
+  return ZOHO.CRM.API.updateRecord({ Entity: crmEntity, APIData: { id: crmId, Product_Code: serial }, Trigger: ["workflow"] }).then(function (res) {
+    var r = res && res.data && res.data[0];
+    if (r && r.code === "SUCCESS") { crmCode = serial; showCode(); toast("Product Code set to " + serial + " on this record"); return true; }
+    toast("Could not set Product Code" + (r && r.message ? ": " + r.message : ""), true); return false;
+  }).catch(function (e) { toast("Could not set Product Code", true); return false; });
+}
 
 // ---------- JSONP helper ----------
 var cbN = 0;
@@ -289,7 +338,9 @@ function draw() {
     if (q && (r.id + " " + r.status).toLowerCase().indexOf(q) < 0) return;
     shown++;
     var d = document.createElement("div"); d.className = "row";
-    var idEl = document.createElement("span"); idEl.className = "id"; idEl.textContent = r.id || "-";
+    var idEl = document.createElement("span"); idEl.className = "id" + (crmCode && r.id === crmCode ? " cur" : ""); idEl.textContent = r.id || "-";
+    idEl.title = "Click to put " + (r.id || "") + " in Product Code of this CRM record";
+    idEl.onclick = function () { setProductCode(r.id); };
     d.appendChild(idEl);
     d.appendChild(statusEl(r.status));
     if (r.fileId) {
@@ -353,8 +404,10 @@ function toggleEditor(r, rowEl) {
         });
       });
     });
+    var tookIt = changes.some(function (c) { return c[0] === "status" && c[1] && !isDispatch(c[1]); });
     chain.then(function () {
       openEditor = null; drawLegend(); draw();
+      if (tookIt) setProductCode(r.id);
     }).catch(function (e) {
       btn.disabled = false; note.style.color = "#b42318"; note.textContent = e.message;
     });
