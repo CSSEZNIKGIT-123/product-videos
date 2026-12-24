@@ -24,18 +24,21 @@
   .b1 { background: #8b5cf6; } .b2 { background: #0ea5e9; } .b3 { background: #f97316; } .b4 { background: #16a34a; }
   /* list + player */
   #view { flex: 1; min-height: 0; display: none; }
-  #left { width: 330px; min-width: 260px; display: flex; flex-direction: column; background: #fff; border-right: 1px solid #e1e5eb; }
+  #left { width: 400px; min-width: 260px; display: flex; flex-direction: column; background: #fff; border-right: 1px solid #e1e5eb; }
   #tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; border-bottom: 1px solid #eef1f4; }
   #tabs button { border: 1px solid #cfd6df; background: #fff; border-radius: 14px; padding: 3px 10px; font-size: 12px; }
   #tabs button.on { background: #1f2933; color: #fff; border-color: #1f2933; }
   #search { margin: 10px; padding: 7px 10px; border: 1px solid #cfd6df; border-radius: 6px; font-size: 13px; }
   #list { flex: 1; overflow-y: auto; }
-  .row { display: grid; grid-template-columns: 90px 1fr; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #f0f2f5; font-size: 13px; align-items: center; }
+  .row { display: grid; grid-template-columns: 80px 90px 1fr; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #f0f2f5; font-size: 13px; align-items: center; }
   .row .id { font-weight: 600; }
   .row a { color: #1f6feb; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row a:hover { text-decoration: underline; }
   .row.on { background: #e8f0fe; }
   .row .none { color: #9aa5b1; font-size: 12px; }
+  .st { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 10px; background: #fef3c7; color: #92400e; justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .st.free { background: #e6f4ea; color: #1e7a3a; font-weight: 400; }
+  #playerBar .st { margin-left: 4px; }
   .head { background: #f8fafc; font-size: 11px; color: #52606d; text-transform: uppercase; letter-spacing: .04em; position: sticky; top: 0; }
   #right { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   #playerBar { padding: 8px 14px; background: #fff; border-bottom: 1px solid #e1e5eb; font-size: 13px; display: flex; gap: 10px; align-items: center; }
@@ -65,7 +68,7 @@
   <div id="view">
     <div id="left">
       <div id="tabs"></div>
-      <input id="search" placeholder="Search serial number, e.g. SN05">
+      <input id="search" placeholder="Search serial no. or name, e.g. SN05 or mayur">
       <div id="list"></div>
     </div>
     <div id="right">
@@ -130,21 +133,22 @@ function cellText(c) { return c == null ? "" : String(c.f != null ? c.f : (c.v !
 function parseRows(table) {
   var rows = (table.rows || []).map(function (r) { return (r.c || []).map(cellText); });
   // find the header row with PRODUCT ID and LINK
-  var idCol = -1, linkCol = -1, start = 0;
+  var idCol = -1, linkCol = -1, stCol = -1, start = 0;
   for (var i = 0; i < Math.min(rows.length, 8); i++) {
     rows[i].forEach(function (v, j) {
       var t = v.toLowerCase();
       if (t === "product id") idCol = j;
       if (t === "link") linkCol = j;
+      if (t === "status") stCol = j;
     });
     if (idCol >= 0 && linkCol >= 0) { start = i + 1; break; }
   }
-  if (idCol < 0 || linkCol < 0) { idCol = 1; linkCol = 2; start = 0; }
+  if (idCol < 0 || linkCol < 0) { idCol = 1; linkCol = 2; stCol = 3; start = 0; }
   var out = [];
   for (var k = start; k < rows.length; k++) {
-    var id = rows[k][idCol] || "", link = rows[k][linkCol] || "";
+    var id = rows[k][idCol] || "", link = rows[k][linkCol] || "", st = stCol >= 0 ? (rows[k][stCol] || "") : "";
     if (!id && !link) continue;
-    out.push({ id: id, link: link, fileId: driveId(link) });
+    out.push({ id: id, link: link, status: st, fileId: driveId(link) });
   }
   return out;
 }
@@ -190,14 +194,15 @@ $("search").oninput = draw;
 function draw() {
   var q = $("search").value.trim().toLowerCase();
   var list = $("list"); list.innerHTML = "";
-  var h = document.createElement("div"); h.className = "row head"; h.innerHTML = "<span>Serial No</span><span>Video</span>"; list.appendChild(h);
+  var h = document.createElement("div"); h.className = "row head"; h.innerHTML = "<span>Serial No</span><span>Status</span><span>Video</span>"; list.appendChild(h);
   var shown = 0;
   current.forEach(function (r) {
-    if (q && r.id.toLowerCase().indexOf(q) < 0) return;
+    if (q && (r.id + " " + r.status).toLowerCase().indexOf(q) < 0) return;
     shown++;
     var d = document.createElement("div"); d.className = "row";
     var idEl = document.createElement("span"); idEl.className = "id"; idEl.textContent = r.id || "-";
     d.appendChild(idEl);
+    d.appendChild(statusEl(r.status));
     if (r.fileId) {
       var a = document.createElement("a"); a.href = "#"; a.textContent = r.link; a.title = r.link;
       a.onclick = function (ev) { ev.preventDefault(); play(r, d); };
@@ -214,8 +219,16 @@ function play(r, rowEl) {
   document.querySelectorAll(".row.on").forEach(function (x) { x.classList.remove("on"); });
   rowEl.classList.add("on");
   $("nowPlaying").textContent = r.id;
+  $("nowPlaying").appendChild(statusEl(r.status));
   var od = $("openDrive"); od.href = "https://drive.google.com/file/d/" + r.fileId + "/view"; od.style.display = "inline";
   $("player").innerHTML = '<iframe allow="autoplay; fullscreen" allowfullscreen src="https://drive.google.com/file/d/' + r.fileId + '/preview"></iframe>';
+}
+function statusEl(v) {
+  var e = document.createElement("span");
+  e.className = "st" + (v ? "" : " free");
+  e.textContent = v || "Free";
+  e.title = v ? "Being used by " + v : "Nobody has taken this yet";
+  return e;
 }
 function stopVideo() {
   $("player").innerHTML = "Click a link to play the video here";
