@@ -178,7 +178,15 @@ function setProductCode(serial) {
   if (crmCode && !confirm("Product Code on this record is " + crmCode + ".\nReplace it with " + serial + "?")) return Promise.resolve(false);
   return ZOHO.CRM.API.updateRecord({ Entity: crmEntity, APIData: { id: crmId, Product_Code: serial }, Trigger: ["workflow"] }).then(function (res) {
     var r = res && res.data && res.data[0];
-    if (r && r.code === "SUCCESS") { crmCode = serial; showCode(); toast("Product Code set to " + serial + " on this record"); return true; }
+    if (r && r.code === "SUCCESS") {
+      crmCode = serial; showCode();
+      toast("Product Code set to " + serial + " - refreshing the record…");
+      // close the popup and reload the record so the new Product Code shows straight away
+      setTimeout(function () {
+        try { ZOHO.CRM.UI.Popup.closeReload(); } catch (e) {}
+      }, 1200);
+      return true;
+    }
     toast("Could not set Product Code" + (r && r.message ? ": " + r.message : ""), true); return false;
   }).catch(function (e) { toast("Could not set Product Code: " + String((e && (e.message || e.code)) || JSON.stringify(e)).slice(0, 150), true); return false; });
 }
