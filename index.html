@@ -132,10 +132,10 @@ function setSize(k) {
 }
 document.querySelectorAll("#size button").forEach(function (b) { b.onclick = function () { setSize(b.dataset.s); }; });
 // ---------- the CRM record this popup was opened from ----------
-var crmEntity = "", crmId = "", crmCode = "";
+var crmEntity = "", crmId = "", crmCode = "", crmInfo = "Not opened from a CRM record";
 function showCode() {
   var pc = document.getElementById("pc");
-  if (!crmId) { pc.textContent = ""; return; }
+  if (!crmId) { pc.innerHTML = '<span style="color:#b42318">' + crmInfo + "</span>"; return; }
   pc.innerHTML = "Product Code on this record: <b>" + (crmCode ? crmCode.replace(/</g, "&lt;") : "empty") + "</b>";
   document.querySelectorAll(".row .id").forEach(function (e) { e.classList.toggle("cur", !!crmCode && e.textContent === crmCode); });
 }
@@ -143,19 +143,26 @@ try {
   ZOHO.embeddedApp.on("PageLoad", function (data) {
     zohoReady = true; setSize("l");
     try {
-      crmEntity = data.Entity || "";
-      crmId = String(Array.isArray(data.EntityId) ? data.EntityId[0] : (data.EntityId || ""));
-      if (crmEntity && crmId) {
+      data = data || {};
+      crmEntity = data.Entity || data.entity || "Seznik_Automation";
+      var eid = data.EntityId || data.entityId || data.EntityID || "";
+      crmId = String(Array.isArray(eid) ? (eid[0] || "") : eid).replace(/[^0-9]/g, "");
+      if (!crmId) crmInfo = "CRM record not found (" + JSON.stringify(data).slice(0, 120) + ")";
+      showCode();
+      if (crmId) {
         ZOHO.CRM.API.getRecord({ Entity: crmEntity, RecordID: crmId }).then(function (res) {
           var rec = res && res.data && res.data[0];
           crmCode = rec && rec.Product_Code ? String(rec.Product_Code) : "";
           showCode();
+        }).catch(function (e) {
+          document.getElementById("pc").innerHTML = '<span style="color:#b42318">Could not read this record: ' + String((e && (e.message || e.code)) || JSON.stringify(e)).slice(0, 120) + "</span>";
         });
       }
-    } catch (e) {}
+    } catch (e) { crmInfo = "CRM link error: " + e.message; showCode(); }
   });
   ZOHO.embeddedApp.init();
 } catch (e) {}
+showCode();
 var toastT = null;
 function toast(msg, isErr) {
   var t = document.getElementById("toast");
@@ -173,7 +180,7 @@ function setProductCode(serial) {
     var r = res && res.data && res.data[0];
     if (r && r.code === "SUCCESS") { crmCode = serial; showCode(); toast("Product Code set to " + serial + " on this record"); return true; }
     toast("Could not set Product Code" + (r && r.message ? ": " + r.message : ""), true); return false;
-  }).catch(function (e) { toast("Could not set Product Code", true); return false; });
+  }).catch(function (e) { toast("Could not set Product Code: " + String((e && (e.message || e.code)) || JSON.stringify(e)).slice(0, 150), true); return false; });
 }
 
 // ---------- JSONP helper ----------
