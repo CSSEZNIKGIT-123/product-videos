@@ -132,10 +132,18 @@ function setSize(k) {
 document.querySelectorAll("#size button").forEach(function (b) { b.onclick = function () { setSize(b.dataset.s); }; });
 // ---------- the CRM record this popup was opened from ----------
 var crmEntity = "", crmId = "", crmCode = "", crmInfo = "Not opened from a CRM record";
+// Which field the serial goes into, per module: old CRM -> Product Code, new CRM Shipments -> Packing Remark
+function target() {
+  if (/^(Seznik_Automation|CustomModule2)$/.test(crmEntity)) return { field: "Product_Code", label: "Product Code" };
+  if (/^(Shipments|CustomModule33)$/.test(crmEntity)) return { field: "Packing_Remark", label: "Packing Remark" };
+  return null;
+}
+function codeEnabled() { return !!target(); }
 function showCode() {
   var pc = document.getElementById("pc");
+  if (crmEntity && !codeEnabled()) { pc.innerHTML = ""; pc.style.display = "none"; return; }
   if (!crmId) { pc.innerHTML = '<span style="color:#b42318">' + crmInfo + "</span>"; return; }
-  pc.innerHTML = "Product Code on this record: <b>" + (crmCode ? crmCode.replace(/</g, "&lt;") : "empty") + "</b>";
+  pc.innerHTML = target().label + " on this record: <b>" + (crmCode ? crmCode.replace(/</g, "&lt;") : "empty") + "</b>";
   document.querySelectorAll(".row .id").forEach(function (e) { e.classList.toggle("cur", !!crmCode && e.textContent === crmCode); });
 }
 try {
@@ -148,10 +156,10 @@ try {
       crmId = String(Array.isArray(eid) ? (eid[0] || "") : eid).replace(/[^0-9]/g, "");
       if (!crmId) crmInfo = "CRM record not found (" + JSON.stringify(data).slice(0, 120) + ")";
       showCode();
-      if (crmId) {
+      if (crmId && codeEnabled()) {
         ZOHO.CRM.API.getRecord({ Entity: crmEntity, RecordID: crmId }).then(function (res) {
           var rec = res && res.data && res.data[0];
-          crmCode = rec && rec.Product_Code ? String(rec.Product_Code) : "";
+          crmCode = rec && rec[target().field] ? String(rec[target().field]) : "";
           showCode();
         }).catch(function (e) {
           document.getElementById("pc").innerHTML = '<span style="color:#b42318">Could not read this record: ' + String((e && (e.message || e.code)) || JSON.stringify(e)).slice(0, 120) + "</span>";
@@ -168,26 +176,29 @@ function toast(msg, isErr) {
   t.textContent = msg; t.className = isErr ? "err" : ""; t.style.display = "block";
   clearTimeout(toastT); toastT = setTimeout(function () { t.style.display = "none"; }, 3500);
 }
-// Writes the serial number into Product Code of the CRM record the popup was opened from
+// Writes the serial number into Product Code (old CRM) / Packing Remark (Shipments) of the CRM record the popup was opened from
 function setProductCode(serial) {
   serial = (serial || "").trim();
   if (!serial) return Promise.resolve(false);
-  if (!crmId) { toast("Product Code can only be set when this opens from a CRM record.", true); return Promise.resolve(false); }
-  if (crmCode === serial) { toast("Product Code is already " + serial); return Promise.resolve(true); }
-  if (crmCode && !confirm("Product Code on this record is " + crmCode + ".\nReplace it with " + serial + "?")) return Promise.resolve(false);
-  return ZOHO.CRM.API.updateRecord({ Entity: crmEntity, APIData: { id: crmId, Product_Code: serial }, Trigger: ["workflow"] }).then(function (res) {
+  if (!target()) return Promise.resolve(false);
+  var T = target(), L = T.label;
+  if (!crmId) { toast(L + " can only be set when this opens from a CRM record.", true); return Promise.resolve(false); }
+  if (crmCode === serial) { toast(L + " is already " + serial); return Promise.resolve(true); }
+  if (crmCode && !confirm(L + " on this record is " + crmCode + ".\nReplace it with " + serial + "?")) return Promise.resolve(false);
+  var api = { id: crmId }; api[T.field] = serial;
+  return ZOHO.CRM.API.updateRecord({ Entity: crmEntity, APIData: api, Trigger: ["workflow"] }).then(function (res) {
     var r = res && res.data && res.data[0];
     if (r && r.code === "SUCCESS") {
       crmCode = serial; showCode();
-      toast("Product Code set to " + serial + " - refreshing the record…");
+      toast(L + " set to " + serial + " - refreshing the record…");
       // close the popup and reload the record so the new Product Code shows straight away
       setTimeout(function () {
         try { ZOHO.CRM.UI.Popup.closeReload(); } catch (e) {}
       }, 1200);
       return true;
     }
-    toast("Could not set Product Code" + (r && r.message ? ": " + r.message : ""), true); return false;
-  }).catch(function (e) { toast("Could not set Product Code: " + String((e && (e.message || e.code)) || JSON.stringify(e)).slice(0, 150), true); return false; });
+    toast("Could not set " + L + (r && r.message ? ": " + r.message : ""), true); return false;
+  }).catch(function (e) { toast("Could not set " + L + ": " + String((e && (e.message || e.code)) || JSON.stringify(e)).slice(0, 150), true); return false; });
 }
 
 // ---------- JSONP helper ----------
