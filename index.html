@@ -61,8 +61,7 @@
   .editbox .note { color: #b42318; font-size: 12px; }
   .editbox .quick { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
   .editbox .quick .st { cursor: pointer; }
-  .row .id { cursor: pointer; border-radius: 4px; padding: 1px 3px; margin-left: -3px; }
-  .row .id:hover { background: #dbeafe; color: #1d4ed8; }
+  .row .id { border-radius: 4px; padding: 1px 3px; margin-left: -3px; }
   .row .id.cur { background: #1f6feb; color: #fff; }
   #pc { font-size: 12px; color: #52606d; margin-right: 6px; white-space: nowrap; }
   #pc b { color: #1f2933; }
@@ -354,8 +353,7 @@ function draw() {
     shown++;
     var d = document.createElement("div"); d.className = "row";
     var idEl = document.createElement("span"); idEl.className = "id" + (crmCode && r.id === crmCode ? " cur" : ""); idEl.textContent = r.id || "-";
-    idEl.title = "Click to put " + (r.id || "") + " in Product Code of this CRM record";
-    idEl.onclick = function () { setProductCode(r.id); };
+
     d.appendChild(idEl);
     d.appendChild(statusEl(r.status));
     if (r.fileId) {
