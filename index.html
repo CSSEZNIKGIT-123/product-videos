@@ -12,6 +12,11 @@
   header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: #fff; border-bottom: 1px solid #e1e5eb; }
   header h1 { font-size: 16px; margin: 0; flex: 1; }
   button { font: inherit; cursor: pointer; }
+  #ask { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; z-index: 8; }
+  #ask .box { background: #fff; border-radius: 10px; padding: 18px; width: 380px; max-width: 92%; font-size: 14px; }
+  #ask p { margin: 0 0 14px; line-height: 1.5; }
+  #ask button { display: block; width: 100%; margin-top: 8px; padding: 9px; border-radius: 6px; border: 1px solid #cfd6df; background: #fff; font-size: 13px; }
+  #ask button.add { background: #1f6feb; border-color: #1f6feb; color: #fff; }
   .size button, .back { border: 1px solid #cfd6df; background: #fff; border-radius: 6px; padding: 4px 10px; font-size: 12px; }
   .size button.on { background: #1f6feb; color: #fff; border-color: #1f6feb; }
   .back { display: none; }
@@ -100,6 +105,7 @@
     </div>
   </div>
 </main>
+<div id="ask"><div class="box"><p></p><button class="add"></button><button class="rep"></button><button class="no">Cancel</button></div></div>
 <div id="toast"></div>
 <script>
 // ---------- settings ----------
@@ -138,13 +144,16 @@ function target() {
   if (/^(Shipments|CustomModule33)$/.test(crmEntity)) return { field: "Packing_Remark", label: "Packing Remark" };
   return null;
 }
+// Product Code can hold several serials: "DS16, SN26, BS04"
+function codeList(v) { return String(v || "").split(",").map(function (x) { return x.trim(); }).filter(Boolean); }
+function isOnRecord(id) { return !!id && codeList(crmCode).some(function (x) { return x.toLowerCase() === String(id).trim().toLowerCase(); }); }
 function codeEnabled() { return !!target(); }
 function showCode() {
   var pc = document.getElementById("pc");
   if (crmEntity && !codeEnabled()) { pc.innerHTML = ""; pc.style.display = "none"; return; }
   if (!crmId) { pc.innerHTML = '<span style="color:#b42318">' + crmInfo + "</span>"; return; }
   pc.innerHTML = target().label + " on this record: <b>" + (crmCode ? crmCode.replace(/</g, "&lt;") : "empty") + "</b>";
-  document.querySelectorAll(".row .id").forEach(function (e) { e.classList.toggle("cur", !!crmCode && e.textContent === crmCode); });
+  document.querySelectorAll(".row .id").forEach(function (e) { e.classList.toggle("cur", isOnRecord(e.textContent)); });
 }
 try {
   ZOHO.embeddedApp.on("PageLoad", function (data) {
@@ -183,8 +192,40 @@ function setProductCode(serial) {
   if (!target()) return Promise.resolve(false);
   var T = target(), L = T.label;
   if (!crmId) { toast(L + " can only be set when this opens from a CRM record.", true); return Promise.resolve(false); }
+  if (T.field === "Product_Code") return addToProductCode(serial, T);
   if (crmCode === serial) { toast(L + " is already " + serial); return Promise.resolve(true); }
   if (crmCode && !confirm(L + " on this record is " + crmCode + ".\nReplace it with " + serial + "?")) return Promise.resolve(false);
+  return writeCode(serial, T);
+}
+// Old CRM: a record can need 2-3 parts, so a new serial is added after a comma (or replaces, if chosen)
+function addToProductCode(serial, T) {
+  return ZOHO.CRM.API.getRecord({ Entity: crmEntity, RecordID: crmId }).then(function (res) {
+    var rec = res && res.data && res.data[0];
+    if (!rec) throw new Error("could not read the record");
+    crmCode = rec[T.field] ? String(rec[T.field]) : ""; showCode();
+    if (isOnRecord(serial)) { toast(serial + " is already in " + T.label); return true; }
+    if (!codeList(crmCode).length) return writeCode(serial, T);
+    var joined = codeList(crmCode).concat(serial).join(", ");
+    return askAdd(serial, joined, T.label).then(function (pick) {
+      if (pick === "add") return writeCode(joined, T);
+      if (pick === "replace") return writeCode(serial, T);
+      return false;
+    });
+  }).catch(function (e) { toast("Could not set " + T.label + ": " + String((e && (e.message || e.code)) || JSON.stringify(e)).slice(0, 150), true); return false; });
+}
+function askAdd(serial, joined, label) {
+  return new Promise(function (resolve) {
+    var a = document.getElementById("ask");
+    a.querySelector("p").textContent = label + " on this record already has " + crmCode + ".";
+    var add = a.querySelector(".add"), rep = a.querySelector(".rep"), no = a.querySelector(".no");
+    add.textContent = "Add: " + joined; rep.textContent = "Replace with " + serial + " only";
+    function end(v) { a.style.display = "none"; resolve(v); }
+    add.onclick = function () { end("add"); }; rep.onclick = function () { end("replace"); }; no.onclick = function () { end(""); };
+    a.style.display = "flex";
+  });
+}
+function writeCode(serial, T) {
+  var L = T.label;
   var api = { id: crmId }; api[T.field] = serial;
   return ZOHO.CRM.API.updateRecord({ Entity: crmEntity, APIData: api, Trigger: ["workflow"] }).then(function (res) {
     var r = res && res.data && res.data[0];
@@ -363,7 +404,7 @@ function draw() {
     if (q && (r.id + " " + r.status).toLowerCase().indexOf(q) < 0) return;
     shown++;
     var d = document.createElement("div"); d.className = "row";
-    var idEl = document.createElement("span"); idEl.className = "id" + (crmCode && r.id === crmCode ? " cur" : ""); idEl.textContent = r.id || "-";
+    var idEl = document.createElement("span"); idEl.className = "id" + (isOnRecord(r.id) ? " cur" : ""); idEl.textContent = r.id || "-";
 
     d.appendChild(idEl);
     d.appendChild(statusEl(r.status));
